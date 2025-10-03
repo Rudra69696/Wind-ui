@@ -1,0 +1,526 @@
+-- WindUILib.lua
+-- Services
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local DataStoreService = game:GetService("DataStoreService")
+
+local player = Players.LocalPlayer
+local gui = Instance.new("ScreenGui")
+gui.Name = "WindUILib"
+gui.ResetOnSpawn = true
+gui.Parent = player.PlayerGui
+local dataStore = DataStoreService:GetDataStore("SavedScripts")
+
+-- Notification System
+local function notify(title, text, duration)
+    duration = duration or 3
+    local notification = Instance.new("Frame")
+    notification.Size = UDim2.new(0, 300, 0, 100)
+    notification.Position = UDim2.new(1, -320, 0, 10)
+    notification.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    notification.BackgroundTransparency = 0.2
+    notification.BorderSizePixel = 0
+    notification.Parent = gui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = notification
+    
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = title
+    titleLabel.TextColor3 = Color3.new(1, 1, 1)
+    titleLabel.TextScaled = true
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.Parent = notification
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    textLabel.Position = UDim2.new(0, 0, 0.5, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text = text
+    textLabel.TextColor3 = Color3.new(1, 1, 1)
+    textLabel.TextScaled = true
+    textLabel.Font = Enum.Font.Gotham
+    textLabel.Parent = notification
+    
+    notification:TweenPosition(UDim2.new(1, -320, 0, 10), "Out", "Quad", 0.3, true)
+    game:GetService("Debris"):AddItem(notification, duration)
+end
+
+-- Predefined Scripts (including Fly)
+local scripts = {
+    ["Fly Script"] = function()
+        local character = player.Character
+        if not character then
+            notify("Error", "Character not found!", 3)
+            return
+        end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        local rootPart = character:FindFirstChild("HumanoidRootPart")
+        if not humanoid or not rootPart then
+            notify("Error", "Character issue!", 3)
+            return
+        end
+
+        local bodyVelocity = rootPart:FindFirstChild("FlyVelocity")
+        local bodyGyro = rootPart:FindFirstChild("FlyGyro")
+        if bodyVelocity and bodyGyro then
+            bodyVelocity:Destroy()
+            bodyGyro:Destroy()
+            humanoid.PlatformStand = false
+            notify("Fly Disabled", "You stopped flying!", 3)
+        else
+            humanoid.PlatformStand = true
+            local bv = Instance.new("BodyVelocity")
+            bv.Name = "FlyVelocity"
+            bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+            bv.Velocity = Vector3.new(0, 0, 0)
+            bv.Parent = rootPart
+
+            local bg = Instance.new("BodyGyro")
+            bg.Name = "FlyGyro"
+            bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+            bg.CFrame = rootPart.CFrame
+            bg.Parent = rootPart
+
+            local speed = 50
+            spawn(function()
+                while rootPart:FindFirstChild("FlyVelocity") do
+                    local moveDir = Vector3.new(0, 0, 0)
+                    if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+                        moveDir = moveDir + Vector3.new(0, 0, -1)
+                    end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+                        moveDir = moveDir + Vector3.new(0, 0, 1)
+                    end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+                        moveDir = moveDir + Vector3.new(-1, 0, 0)
+                    end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+                        moveDir = moveDir + Vector3.new(1, 0, 0)
+                    end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                        moveDir = moveDir + Vector3.new(0, 1, 0)
+                    end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                        moveDir = moveDir + Vector3.new(0, -1, 0)
+                    end
+                    bv.Velocity = (rootPart.CFrame * CFrame.new(moveDir * speed)).p - rootPart.Position
+                    bg.CFrame = game.Workspace.CurrentCamera.CFrame
+                    wait()
+                end
+            end)
+            notify("Fly Enabled", "Use WASD, Space, Ctrl to fly!", 3)
+        end
+    end,
+    ["Speed Boost"] = function()
+        local character = player.Character
+        if not character then
+            notify("Error", "Character not found!", 3)
+            return
+        end
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if not humanoid then
+            notify("Error", "Character issue!", 3)
+            return
+        end
+        humanoid.WalkSpeed = humanoid.WalkSpeed == 16 and 50 or 16
+        notify("Speed Boost", "Speed " .. (humanoid.WalkSpeed == 16 and "reset" or "boosted"), 3)
+    end
+}
+
+-- Create Window
+local window = Instance.new("Frame")
+window.Name = "WindUIWindow"
+window.Size = UDim2.new(0, 400, 0, 300)
+window.Position = UDim2.new(0.5, -200, 0.5, -150)
+window.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+window.BorderSizePixel = 0
+window.Parent = gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = window
+
+-- Draggable Window
+local dragging, dragInput, dragStart, startPos
+local function update(input)
+    local delta = input.Position - dragStart
+    window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+window.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = window.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+window.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement and dragging then
+        dragInput = input
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        update(input)
+    end
+end)
+
+-- Minimize Button
+local minimizeButton = Instance.new("TextButton")
+minimizeButton.Size = UDim2.new(0, 30, 0, 30)
+minimizeButton.Position = UDim2.new(1, -40, 0, 5)
+minimizeButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+minimizeButton.Text = "-"
+minimizeButton.TextColor3 = Color3.new(1, 1, 1)
+minimizeButton.Parent = window
+local cornerMin = Instance.new("UICorner")
+cornerMin.CornerRadius = UDim.new(0, 5)
+cornerMin.Parent = minimizeButton
+
+-- Minimized Square
+local minimizedSquare = Instance.new("TextButton")
+minimizedSquare.Size = UDim2.new(0, 50, 0, 50)
+minimizedSquare.Position = UDim2.new(0, 10, 0, 10)
+minimizedSquare.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+minimizedSquare.Text = "W"
+minimizedSquare.TextColor3 = Color3.new(1, 1, 1)
+minimizedSquare.Visible = false
+minimizedSquare.Parent = gui
+local cornerSquare = Instance.new("UICorner")
+cornerSquare.CornerRadius = UDim.new(0, 25)
+cornerSquare.Parent = minimizedSquare
+
+-- Draggable Minimized Square
+local squareDragging, squareDragInput, squareDragStart, squareStartPos
+local function updateSquare(input)
+    local delta = input.Position - squareDragStart
+    minimizedSquare.Position = UDim2.new(squareStartPos.X.Scale, squareStartPos.X.Offset + delta.X, squareStartPos.Y.Scale, squareStartPos.Y.Offset + delta.Y)
+end
+minimizedSquare.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        squareDragging = true
+        squareDragStart = input.Position
+        squareStartPos = minimizedSquare.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                squareDragging = false
+            end
+        end)
+    end
+end)
+minimizedSquare.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement and squareDragging then
+        squareDragInput = input
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == squareDragInput and squareDragging then
+        updateSquare(input)
+    end
+end)
+
+-- Minimize/Restore Logic
+minimizeButton.MouseButton1Click:Connect(function()
+    window.Visible = false
+    minimizedSquare.Visible = true
+end)
+minimizedSquare.MouseButton1Click:Connect(function()
+    window.Visible = true
+    minimizedSquare.Visible = false
+end)
+
+-- Keybind (RightShift to toggle)
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
+        if window.Visible then
+            window.Visible = false
+            minimizedSquare.Visible = true
+        else
+            window.Visible = true
+            minimizedSquare.Visible = false
+        end
+    end
+end)
+
+-- Tab System
+local tabFrame = Instance.new("Frame")
+tabFrame.Size = UDim2.new(1, 0, 0, 40)
+tabFrame.Position = UDim2.new(0, 0, 0, 0)
+tabFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+tabFrame.Parent = window
+
+local searchTabButton = Instance.new("TextButton")
+searchTabButton.Size = UDim2.new(0.5, 0, 1, 0)
+searchTabButton.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+searchTabButton.Text = "Search"
+searchTabButton.TextColor3 = Color3.new(1, 1, 1)
+searchTabButton.Parent = tabFrame
+
+local savedTabButton = Instance.new("TextButton")
+savedTabButton.Size = UDim2.new(0.5, 0, 1, 0)
+savedTabButton.Position = UDim2.new(0.5, 0, 0, 0)
+savedTabButton.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+savedTabButton.Text = "Saved Scripts"
+savedTabButton.TextColor3 = Color3.new(1, 1, 1)
+savedTabButton.Parent = tabFrame
+
+-- Content Frames
+local searchContent = Instance.new("Frame")
+searchContent.Size = UDim2.new(1, 0, 1, -40)
+searchContent.Position = UDim2.new(0, 0, 0, 40)
+searchContent.BackgroundTransparency = 1
+searchContent.Parent = window
+
+local savedContent = Instance.new("Frame")
+savedContent.Size = UDim2.new(1, 0, 1, -40)
+savedContent.Position = UDim2.new(0, 0, 0, 40)
+savedContent.BackgroundTransparency = 1
+savedContent.Visible = false
+savedContent.Parent = window
+
+-- Search Tab Content
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.new(1, -20, 0, 30)
+searchBox.Position = UDim2.new(0, 10, 0, 10)
+searchBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+searchBox.TextColor3 = Color3.new(1, 1, 1)
+searchBox.PlaceholderText = "Search scripts..."
+searchBox.Parent = searchContent
+local cornerSearchBox = Instance.new("UICorner")
+cornerSearchBox.CornerRadius = UDim.new(0, 5)
+cornerSearchBox.Parent = searchBox
+
+local scriptList = Instance.new("ScrollingFrame")
+scriptList.Size = UDim2.new(1, -20, 1, -50)
+scriptList.Position = UDim2.new(0, 10, 0, 50)
+scriptList.BackgroundTransparency = 1
+scriptList.ScrollBarThickness = 5
+scriptList.Parent = searchContent
+local uiListLayout = Instance.new("UIListLayout")
+uiListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+uiListLayout.Padding = UDim.new(0, 5)
+uiListLayout.Parent = scriptList
+
+-- Mock Scripts
+local mockScripts = {
+    {Name = "Fly Script", Code = "-- Toggles flying (WASD, Space, Ctrl)"},
+    {Name = "Speed Boost", Code = "-- Increases walk speed"}
+}
+
+-- Populate Script List
+local function updateScriptList(filter)
+    for _, child in pairs(scriptList:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+    for _, script in pairs(mockScripts) do
+        if not filter or string.lower(script.Name):find(string.lower(filter)) then
+            local frame = Instance.new("Frame")
+            frame.Size = UDim2.new(1, -10, 0, 30)
+            frame.BackgroundTransparency = 1
+            frame.Parent = scriptList
+
+            local button = Instance.new("TextButton")
+            button.Size = UDim2.new(0.7, 0, 1, 0)
+            button.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+            button.Text = script.Name
+            button.TextColor3 = Color3.new(1, 1, 1)
+            button.Parent = frame
+            local cornerButton = Instance.new("UICorner")
+            cornerButton.CornerRadius = UDim.new(0, 5)
+            cornerButton.Parent = button
+
+            local executeButton = Instance.new("TextButton")
+            executeButton.Size = UDim2.new(0.3, -5, 1, 0)
+            executeButton.Position = UDim2.new(0.7, 5, 0, 0)
+            executeButton.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
+            executeButton.Text = "Execute"
+            executeButton.TextColor3 = Color3.new(1, 1, 1)
+            executeButton.Parent = frame
+            local cornerExecute = Instance.new("UICorner")
+            cornerExecute.CornerRadius = UDim.new(0, 5)
+            cornerExecute.Parent = executeButton
+
+            executeButton.MouseButton1Click:Connect(function()
+                local scriptFunc = scripts[script.Name]
+                if scriptFunc then
+                    scriptFunc()
+                else
+                    notify("Error", "Script not executable: " .. script.Name, 3)
+                end
+            end)
+        end
+    end
+    scriptList.CanvasSize = UDim2.new(0, 0, 0, uiListLayout.AbsoluteContentSize.Y)
+end
+updateScriptList()
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    updateScriptList(searchBox.Text)
+end)
+
+-- Saved Scripts Tab Content
+local saveBox = Instance.new("TextBox")
+saveBox.Size = UDim2.new(1, -20, 0, 30)
+saveBox.Position = UDim2.new(0, 10, 0, 10)
+saveBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+saveBox.TextColor3 = Color3.new(1, 1, 1)
+saveBox.PlaceholderText = "Enter script name..."
+saveBox.Parent = savedContent
+local cornerSaveBox = Instance.new("UICorner")
+cornerSaveBox.CornerRadius = UDim.new(0, 5)
+cornerSaveBox.Parent = saveBox
+
+local codeBox = Instance.new("TextBox")
+codeBox.Size = UDim2.new(1, -20, 0, 100)
+codeBox.Position = UDim2.new(0, 10, 0, 50)
+codeBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+codeBox.TextColor3 = Color3.new(1, 1, 1)
+codeBox.PlaceholderText = "Enter script code..."
+codeBox.MultiLine = true
+codeBox.TextWrapped = true
+codeBox.Parent = savedContent
+local cornerCodeBox = Instance.new("UICorner")
+cornerCodeBox.CornerRadius = UDim.new(0, 5)
+cornerCodeBox.Parent = codeBox
+
+local saveButton = Instance.new("TextButton")
+saveButton.Size = UDim2.new(0.5, -15, 0, 30)
+saveButton.Position = UDim2.new(0, 10, 0, 160)
+saveButton.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
+saveButton.Text = "Save Script"
+saveButton.TextColor3 = Color3.new(1, 1, 1)
+saveButton.Parent = savedContent
+local cornerSave = Instance.new("UICorner")
+cornerSave.CornerRadius = UDim.new(0, 5)
+cornerSave.Parent = saveButton
+
+local savedScriptList = Instance.new("ScrollingFrame")
+savedScriptList.Size = UDim2.new(1, -20, 0, 100)
+savedScriptList.Position = UDim2.new(0, 10, 0, 200)
+savedScriptList.BackgroundTransparency = 1
+savedScriptList.ScrollBarThickness = 5
+savedScriptList.Parent = savedContent
+local savedListLayout = Instance.new("UIListLayout")
+savedListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+savedListLayout.Padding = UDim.new(0, 5)
+savedListLayout.Parent = savedScriptList
+
+-- DataStore Functions
+local function saveScript(name, code)
+    local success, err = pcall(function()
+        dataStore:SetAsync(player.UserId .. "_" .. name, code)
+    end)
+    if success then
+        notify("Saved", "Script '" .. name .. "' saved!", 3)
+    else
+        notify("Error", "Failed to save script: " .. err, 3)
+    end
+end
+
+local function loadScripts()
+    local success, result = pcall(function()
+        return dataStore:ListKeysAsync(player.UserId .. "_")
+    end)
+    if success then
+        return result
+    else
+        notify("Error", "Failed to load scripts", 3)
+        return {}
+    end
+end
+
+local function deleteScript(name)
+    local success, err = pcall(function()
+        dataStore:RemoveAsync(player.UserId .. "_" .. name)
+    end)
+    if success then
+        notify("Deleted", "Script '" .. name .. "' deleted!", 3)
+    else
+        notify("Error", "Failed to delete script: " .. err, 3)
+    end
+end
+
+local function updateSavedScriptList()
+    for _, child in pairs(savedScriptList:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+    local keys = loadScripts()
+    local cursor = ""
+    while true do
+        local success, result = pcall(function()
+            return dataStore:ListKeysAsync(player.UserId .. "_", 100, cursor)
+        end)
+        if success then
+            for _, key in pairs(result:GetCurrentPage()) do
+                local scriptName = string.sub(key.KeyName, #tostring(player.UserId) + 2)
+                local frame = Instance.new("Frame")
+                frame.Size = UDim2.new(1, -10, 0, 30)
+                frame.BackgroundTransparency = 1
+                frame.Parent = savedScriptList
+
+                local nameLabel = Instance.new("TextLabel")
+                nameLabel.Size = UDim2.new(0.5, 0, 1, 0)
+                nameLabel.BackgroundTransparency = 1
+                nameLabel.Text = scriptName
+                nameLabel.TextColor3 = Color3.new(1, 1, 1)
+                nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+                nameLabel.Parent = frame
+
+                local executeButton = Instance.new("TextButton")
+                executeButton.Size = UDim2.new(0.2, 0, 1, 0)
+                executeButton.Position = UDim2.new(0.5, 0, 0, 0)
+                executeButton.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
+                executeButton.Text = "Execute"
+                executeButton.TextColor3 = Color3.new(1, 1, 1)
+                executeButton.Parent = frame
+                local cornerExecute = Instance.new("UICorner")
+                cornerExecute.CornerRadius = UDim.new(0, 5)
+                cornerExecute.Parent = executeButton
+
+                local renameButton = Instance.new("TextButton")
+                renameButton.Size = UDim2.new(0.15, 0, 1, 0)
+                renameButton.Position = UDim2.new(0.7, 0, 0, 0)
+                renameButton.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+                renameButton.Text = "Rename"
+                renameButton.TextColor3 = Color3.new(1, 1, 1)
+                renameButton.Parent = frame
+                local cornerRename = Instance.new("UICorner")
+                cornerRename.CornerRadius = UDim.new(0, 5)
+                cornerRename.Parent = renameButton
+
+                local deleteButton = Instance.new("TextButton")
+                deleteButton.Size = UDim2.new(0.15, 0, 1, 0)
+                deleteButton.Position = UDim2.new(0.85, 0, 0, 0)
+                deleteButton.BackgroundColor3 = Color3.fromRGB(120, 0, 0)
+                deleteButton.Text = "Delete"
+                deleteButton.TextColor3 = Color3.new(1, 1, 1)
+                deleteButton.Parent = frame
+                local cornerDelete = Instance.new("UICorner")
+                cornerDelete.CornerRadius = UDim.new(0, 5)
+                cornerDelete.Parent = deleteButton
+
+                executeButton.MouseButton1Click:Connect(function()
+                    local scriptFunc = scripts[scriptName]
+                    if scriptFunc then
+                        scriptFunc()
+                    else
+                        notify("Error", "Script not executable: " .. scriptName, 3)
+                    end
+                end)
+
+                renameButton.MouseButton1Click:Connect(function()
+                    local newName = saveBox.Text
+                    if newName ~= "" then
+                        local success, code = pcall(function()
+                            return dataStore:GetAsync(play
